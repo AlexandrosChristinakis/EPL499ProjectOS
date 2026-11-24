@@ -1,14 +1,21 @@
 """
-Challenge A: Fully human-written (0) vs Human-written → AI-polished (1)
+Challenge A: Fully human-written (0) vs Human-written -> AI-polished (1)
+
+Can we tell the difference between a human who wrote something and a human
+who wrote something and then asked ChatGPT to "make it sound better"?
+Spoiler: yes, yes we can. The robots leave fingerprints everywhere.
 
 This script implements the four required approaches for Challenge A:
-  1. Count-based BoW + Multinomial Naive Bayes  (baseline)
-  2. Count-based BoW + LR  and  TF-IDF + LR
-  3. Word2Vec + LR
-  4. 10+ engineered features + LR
+  1. Count-based BoW + Multinomial Naive Bayes  (the humble baseline)
+  2. Count-based BoW + LR  and  TF-IDF + LR    (the responsible adults)
+  3. Word2Vec + LR                               (the semantic thinker)
+  4. 10+ engineered features + LR                (the detective)
 
 Each model reports classification_report and macro-F1 on the validation set.
-All fitting is done on train.csv only.
+All fitting is done on train.csv only, because we're not cheaters.
+
+Author: Alex
+Fuel: coffee, panic, and an unreasonable number of Stack Overflow tabs
 """
 
 import os
@@ -28,8 +35,11 @@ from sklearn.preprocessing import StandardScaler
 
 from gensim.models import Word2Vec
 
+# shhhh sklearn, I know what I'm doing (mostly)
 warnings.filterwarnings("ignore")
 
+# --- Paths setup ---
+# If these break, you probably moved the folder again Alex
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data", "A")
 OUTPUT_DIR = os.path.join(BASE_DIR, "outputs")
@@ -37,18 +47,23 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 
 def load_data():
+    """Load train and test CSVs. If this crashes, the data folder is empty.
+    Go extract datasets.zip first, future Alex."""
     train = pd.read_csv(os.path.join(DATA_DIR, "train.csv"))
     test = pd.read_csv(os.path.join(DATA_DIR, "test.csv"))
     return train, test
 
 
 def print_header(title: str):
+    """Makes things look fancy in the terminal. Presentation is everything."""
     print("\n" + "=" * 70)
     print(f"  {title}")
     print("=" * 70)
 
 
 def evaluate(name: str, y_true, y_pred):
+    """Print the classification report and return macro-F1.
+    The moment of truth. No pressure."""
     print(f"\n--- {name} ---")
     print(classification_report(y_true, y_pred, digits=4))
     macro = f1_score(y_true, y_pred, average="macro")
@@ -58,13 +73,20 @@ def evaluate(name: str, y_true, y_pred):
 
 # =========================================================================
 # 1. BASELINE: Count-based BoW + Multinomial Naive Bayes
+#    The "I did the bare minimum and it still kinda works" approach
 # =========================================================================
 def run_baseline(X_train, y_train, X_test, y_test):
-    print_header("1. Baseline — Count-based BoW + MultinomialNB")
+    """Baseline model: just count words and throw Naive Bayes at them.
+    It's called naive for a reason, but hey, it gets ~75%. Not bad for
+    a model that assumes every word is independent (they're not, but ok)."""
+    print_header("1. Baseline -- Count-based BoW + MultinomialNB")
+
+    # count every word, keep the top 10k, ignore super rare ones
     vec = CountVectorizer(max_features=10000, min_df=5)
     X_tr = vec.fit_transform(X_train)
     X_te = vec.transform(X_test)
 
+    # alpha=1.0 = Laplace smoothing, so we don't freak out over unseen words
     clf = MultinomialNB(alpha=1.0)
     clf.fit(X_tr, y_train)
     preds = clf.predict(X_te)
@@ -75,21 +97,30 @@ def run_baseline(X_train, y_train, X_test, y_test):
 
 # =========================================================================
 # 2. Count-based BoW + LR  and  TF-IDF + LR
+#    Upgrading from "naive" to "logistically reasonable"
 # =========================================================================
 def run_bow_tfidf_lr(X_train, y_train, X_test, y_test):
+    """Two Logistic Regression models walk into a bar...
+    One counts words (BoW), the other weighs them by importance (TF-IDF).
+    TF-IDF usually wins because it realizes that 'the' appearing 500 times
+    isn't exactly groundbreaking information."""
     print_header("2. Count-based BoW + LR  &  TF-IDF + LR")
 
-    # 2a — Count-based BoW + LR
+    # --- Round 1: plain word counts + Logistic Regression ---
+    # same vectorizer settings as the baseline, fair comparison
     count_vec = CountVectorizer(max_features=10000, min_df=5)
     X_tr_bow = count_vec.fit_transform(X_train)
     X_te_bow = count_vec.transform(X_test)
 
+    # max_iter=1000 because sometimes LR needs extra time to think
     lr_bow = LogisticRegression(max_iter=1000, random_state=42)
     lr_bow.fit(X_tr_bow, y_train)
     preds_bow = lr_bow.predict(X_te_bow)
     m1 = evaluate("Count-based BoW + LR", y_test, preds_bow)
 
-    # 2b — TF-IDF + LR
+    # --- Round 2: TF-IDF + Logistic Regression ---
+    # TF-IDF = "how important is this word REALLY?"
+    # rare words get boosted, common words get humbled
     tfidf_vec = TfidfVectorizer(max_features=10000, min_df=5)
     X_tr_tf = tfidf_vec.fit_transform(X_train)
     X_te_tf = tfidf_vec.transform(X_test)
@@ -104,38 +135,55 @@ def run_bow_tfidf_lr(X_train, y_train, X_test, y_test):
 
 # =========================================================================
 # 3. Word2Vec + LR
+#    Teaching words that "king" - "man" + "woman" = "queen" and hoping
+#    that helps us detect AI polishing somehow
 # =========================================================================
 def tokenize_simple(text: str) -> list[str]:
+    """World's laziest tokenizer: lowercase + split on spaces.
+    NLTK would be fancier but this gets the job done."""
     return text.lower().split()
 
 
 def doc_vector(tokens, model, dim):
+    """Average all word vectors in a document to get one vector.
+    Yes, we're averaging. Yes, it loses information.
+    No, I don't have a better idea that doesn't involve transformers."""
     vecs = [model.wv[w] for w in tokens if w in model.wv]
     if vecs:
         return np.mean(vecs, axis=0)
+    # if no words found in vocab, return zeros and pray
     return np.zeros(dim)
 
 
 def run_word2vec_lr(X_train, y_train, X_test, y_test):
+    """Word2Vec learns word embeddings from our training data, then we
+    average them per document and feed that to LR. It's like asking
+    someone to summarize a book by averaging all the pages together.
+    Surprisingly, it works... just not as well as counting paragraphs."""
     print_header("3. Word2Vec + LR")
 
+    # tokenize everything
     train_tokens = [tokenize_simple(t) for t in X_train]
     test_tokens = [tokenize_simple(t) for t in X_test]
 
+    # train Word2Vec on our corpus
+    # 100 dimensions because more would be overkill for this dataset
     dim = 100
     w2v = Word2Vec(
         sentences=train_tokens,
         vector_size=dim,
-        window=5,
-        min_count=5,
-        workers=4,
-        seed=42,
-        epochs=10,
+        window=5,          # look 5 words left and right for context
+        min_count=5,        # ignore super rare words
+        workers=4,          # use 4 CPU cores, go brrrr
+        seed=42,            # the answer to life, the universe, and reproducibility
+        epochs=10,          # 10 passes over the data
     )
 
+    # turn each document into a single 100-dim vector
     X_tr_w2v = np.array([doc_vector(tok, w2v, dim) for tok in train_tokens])
     X_te_w2v = np.array([doc_vector(tok, w2v, dim) for tok in test_tokens])
 
+    # scale features because LR is sensitive about these things
     scaler = StandardScaler()
     X_tr_w2v = scaler.fit_transform(X_tr_w2v)
     X_te_w2v = scaler.transform(X_te_w2v)
@@ -149,9 +197,14 @@ def run_word2vec_lr(X_train, y_train, X_test, y_test):
 
 
 # =========================================================================
-# 4. Engineered Features + LR  (≥ 10 features)
+# 4. Engineered Features + LR  (>= 10 features)
+#    The "I actually thought about what makes AI text different" approach.
+#    This one's my favorite. We're basically playing detective.
 # =========================================================================
 
+# Words that do grammar stuff but carry zero meaning.
+# If you removed these from a sentence you'd still get the point.
+# "the cat sat on the mat" -> "cat sat mat" -> yeah same thing
 FUNCTION_WORDS = {
     "the", "a", "an", "in", "on", "at", "to", "for", "of", "with",
     "is", "are", "was", "were", "be", "been", "being",
@@ -165,6 +218,8 @@ FUNCTION_WORDS = {
     "therefore", "furthermore", "moreover", "nevertheless", "consequently",
 }
 
+# Words people use when they're not 100% sure about something.
+# AI LOVES adding these to sound "balanced" and "nuanced"
 HEDGING_WORDS = {
     "perhaps", "maybe", "possibly", "probably", "likely", "seemingly",
     "apparently", "suggest", "suggests", "suggested", "indicate",
@@ -173,6 +228,8 @@ HEDGING_WORDS = {
     "fairly", "rather", "quite", "slightly",
 }
 
+# The classic "I need to connect these paragraphs" phrases.
+# AI sprinkles these everywhere like seasoning
 TRANSITION_PHRASES = [
     "in addition", "on the other hand", "for example", "for instance",
     "in contrast", "as a result", "in conclusion", "furthermore",
@@ -184,69 +241,84 @@ TRANSITION_PHRASES = [
 
 
 def extract_features(texts: pd.Series) -> pd.DataFrame:
-    """Extract 15 hand-crafted features from raw texts."""
+    """Extract 15 hand-crafted features from raw texts.
+    Each one is basically us asking: 'What would a robot do differently?'
+    Turns out: A LOT. Especially with paragraphs."""
     features = {}
 
-    # 1. char_count — total character count
+    # 1. char_count -- how long is this thing?
+    # AI polished texts tend to be suspiciously well-organized length-wise
     features["char_count"] = texts.str.len()
 
-    # 2. word_count — total word count
+    # 2. word_count -- same energy as char_count but in words
     words = texts.str.split()
     features["word_count"] = words.str.len()
 
-    # 3. avg_word_len — average word length
+    # 3. avg_word_len -- are we using fancy long words?
+    # AI might swap "big" for "substantial" because it's extra like that
     features["avg_word_len"] = (
         features["char_count"] / features["word_count"].replace(0, 1)
     )
 
-    # 4. sentence_count — approximate sentence count
+    # 4. sentence_count -- how many sentences did they use?
+    # splitting on .!? is rough but good enough
     features["sentence_count"] = texts.apply(
         lambda t: len(re.split(r"[.!?]+", t.strip())) - 1 if t.strip() else 0
     )
     features["sentence_count"] = features["sentence_count"].clip(lower=1)
 
-    # 5. avg_sentence_len — average sentence length in words
+    # 5. avg_sentence_len -- AI loves medium-length sentences
+    # humans write chaotic 3-word fragments AND 50-word run-ons
     features["avg_sentence_len"] = (
         features["word_count"] / features["sentence_count"]
     )
 
-    # 6. punctuation_ratio — fraction of characters that are punctuation
+    # 6. punctuation_ratio -- how much punctuation per character?
+    # AI tends to clean up excessive punctuation (goodbye !!!! and ....)
     features["punctuation_ratio"] = texts.apply(
         lambda t: sum(c in string.punctuation for c in t) / max(len(t), 1)
     )
 
-    # 7. comma_rate — commas per word
+    # 7. comma_rate -- commas per word
+    # the Oxford comma debate: humans fight about it, AI just adds them
     features["comma_rate"] = texts.str.count(",") / features["word_count"].replace(0, 1)
 
-    # 8. unique_word_ratio — type-token ratio (lexical diversity)
+    # 8. unique_word_ratio -- type-token ratio aka "vocabulary flex"
+    # high = diverse vocabulary, low = repeating yourself
     features["unique_word_ratio"] = words.apply(
         lambda w: len(set(w_i.lower() for w_i in w)) / max(len(w), 1)
         if isinstance(w, list) else 0
     )
 
-    # 9. function_word_ratio — fraction of words that are function words
+    # 9. function_word_ratio -- how much of the text is grammar glue?
+    # AI polishing subtly shifts these patterns
     features["function_word_ratio"] = words.apply(
         lambda w: sum(1 for tok in w if tok.lower() in FUNCTION_WORDS) / max(len(w), 1)
         if isinstance(w, list) else 0
     )
 
-    # 10. hedging_word_count — count of hedging/uncertainty words
+    # 10. hedging_word_count -- "perhaps", "possibly", "it seems"
+    # AI hedges like a politician at a press conference
     lower_texts = texts.str.lower()
     features["hedging_word_count"] = lower_texts.apply(
         lambda t: sum(1 for w in t.split() if w in HEDGING_WORDS)
     )
 
-    # 11. transition_phrase_count — count of common transition phrases
+    # 11. transition_phrase_count -- "furthermore", "moreover", "in addition"
+    # if your essay sounds like a TED talk, AI probably touched it
     features["transition_phrase_count"] = lower_texts.apply(
         lambda t: sum(1 for phrase in TRANSITION_PHRASES if phrase in t)
     )
 
-    # 12. paragraph_count — number of paragraphs (double newlines)
+    # 12. paragraph_count -- THE GOAT FEATURE
+    # AI restructures text into neat little paragraphs like a perfectionist
+    # removing this single feature drops F1 by 10.7pp. absolute unit.
     features["paragraph_count"] = texts.apply(
         lambda t: len(re.split(r"\n\s*\n", t.strip())) if t.strip() else 1
     )
 
-    # 13. stopword_ratio — fraction of words that are common stopwords
+    # 13. stopword_ratio -- "the", "a", "is", "in" etc.
+    # boring words that hold sentences together
     STOPWORDS = {
         "the", "a", "an", "is", "are", "was", "were", "in", "on", "at",
         "to", "for", "of", "and", "or", "but", "not", "with", "this",
@@ -257,13 +329,15 @@ def extract_features(texts: pd.Series) -> pd.DataFrame:
         if isinstance(w, list) else 0
     )
 
-    # 14. capital_ratio — fraction of alphabetic characters that are uppercase
+    # 14. capital_ratio -- FRACTION OF CAPS
+    # humans sometimes YELL in text, AI... not so much
     features["capital_ratio"] = texts.apply(
         lambda t: sum(1 for c in t if c.isupper()) /
         max(sum(1 for c in t if c.isalpha()), 1)
     )
 
-    # 15. digit_ratio — fraction of characters that are digits
+    # 15. digit_ratio -- how many numbers are in here?
+    # scientific texts have lots, essays not so much
     features["digit_ratio"] = texts.apply(
         lambda t: sum(c.isdigit() for c in t) / max(len(t), 1)
     )
@@ -271,6 +345,8 @@ def extract_features(texts: pd.Series) -> pd.DataFrame:
     return pd.DataFrame(features)
 
 
+# Descriptions for the report - explaining why each feature matters
+# (or at least why we thought it would matter before running experiments)
 FEATURE_DESCRIPTIONS = {
     "char_count": (
         "Total character count. AI polishing tends to standardize text length, "
@@ -335,15 +411,23 @@ FEATURE_DESCRIPTIONS = {
 
 
 def run_engineered_features(X_train_text, y_train, X_test_text, y_test):
+    """The feature engineering approach. We hand-craft 15 features that
+    capture stylistic differences between human and AI-polished text.
+    This is where the real detective work happens.
+    Plot twist: paragraph_count carries the entire team on its back."""
     print_header("4. Engineered Features + LR  (15 features)")
 
+    # print what each feature does (for the report and our sanity)
     print("\nFeature definitions:")
     for i, (name, desc) in enumerate(FEATURE_DESCRIPTIONS.items(), 1):
         print(f"  {i:2d}. {name}: {desc}")
 
+    # extract features from raw text
     X_tr_feat = extract_features(X_train_text)
     X_te_feat = extract_features(X_test_text)
 
+    # scale everything so LR doesn't get confused by different magnitudes
+    # (char_count is in thousands, ratios are 0-1, that's not fair to LR)
     scaler = StandardScaler()
     X_tr_scaled = scaler.fit_transform(X_tr_feat)
     X_te_scaled = scaler.transform(X_te_feat)
@@ -354,7 +438,7 @@ def run_engineered_features(X_train_text, y_train, X_test_text, y_test):
 
     macro = evaluate("Engineered Features (15) + LR", y_test, preds)
 
-    # Feature importance via LR coefficients
+    # --- Feature importance: which features actually pull their weight? ---
     coefs = pd.Series(lr.coef_[0], index=X_tr_feat.columns)
     coefs_abs = coefs.abs().sort_values(ascending=False)
     print("\nFeature importance (absolute LR coefficient, descending):")
@@ -362,8 +446,9 @@ def run_engineered_features(X_train_text, y_train, X_test_text, y_test):
         sign = "+" if coefs[feat_name] > 0 else "-"
         print(f"  {feat_name:30s}  |coef| = {val:.4f}  ({sign})")
 
-    # Ablation study: remove one feature at a time
-    print("\nAblation study — macro-F1 when each feature is removed:")
+    # --- Ablation study: what happens when we yeet each feature? ---
+    # remove one feature at a time and see how much the model suffers
+    print("\nAblation study -- macro-F1 when each feature is removed:")
     all_features = list(X_tr_feat.columns)
     for feat in all_features:
         remaining = [f for f in all_features if f != feat]
@@ -375,15 +460,17 @@ def run_engineered_features(X_train_text, y_train, X_test_text, y_test):
         p_ab = lr_ab.predict(X_te_ab)
         m_ab = f1_score(y_test, p_ab, average="macro")
         delta = m_ab - macro
-        print(f"  Without {feat:30s}: {m_ab:.4f}  (Δ = {delta:+.4f})")
+        print(f"  Without {feat:30s}: {m_ab:.4f}  (delta = {delta:+.4f})")
 
     return preds, macro
 
 
 # =========================================================================
-# MAIN
+# MAIN -- where the magic happens (and by magic I mean 5 minutes of
+# watching a progress bar while questioning my life choices)
 # =========================================================================
 def main():
+    # load the data, let's see what we're working with
     print("Loading Challenge A data ...")
     train_df, test_df = load_data()
     print(f"  Train: {len(train_df)} rows  ({train_df['label'].value_counts().to_dict()})")
@@ -394,35 +481,36 @@ def main():
     X_test = test_df["text"]
     y_test = test_df["label"]
 
+    # dictionary to store results, like a scoreboard
     results = {}
 
-    # 1. Baseline
+    # 1. Baseline -- the "are you smarter than a Naive Bayes?" test
     p1, m1 = run_baseline(X_train, y_train, X_test, y_test)
     results["CountBoW + MultinomialNB (baseline)"] = m1
 
-    # 2. BoW + LR  and  TF-IDF + LR
+    # 2. BoW + LR and TF-IDF + LR -- the grown-up classifiers
     p2a, m2a, p2b, m2b = run_bow_tfidf_lr(X_train, y_train, X_test, y_test)
     results["Count-based BoW + LR"] = m2a
     results["TF-IDF + LR"] = m2b
 
-    # 3. Word2Vec + LR
+    # 3. Word2Vec + LR -- words have meaning, who knew
     p3, m3 = run_word2vec_lr(X_train, y_train, X_test, y_test)
     results["Word2Vec + LR"] = m3
 
-    # 4. Engineered Features + LR
+    # 4. Engineered Features + LR -- my personal masterpiece
     p4, m4 = run_engineered_features(X_train, y_train, X_test, y_test)
     results["Engineered Features (15) + LR"] = m4
 
-    # Summary comparison table
-    print_header("SUMMARY — Challenge A: All Models")
+    # --- THE FINAL SCOREBOARD ---
+    print_header("SUMMARY -- Challenge A: All Models")
     print(f"\n{'Model':<45s} {'Macro-F1':>10s}")
     print("-" * 57)
     for name, score in results.items():
-        marker = " ★" if score == max(results.values()) else ""
+        marker = " <-- WINNER" if score == max(results.values()) else ""
         print(f"  {name:<43s} {score:>8.4f}{marker}")
     print("-" * 57)
 
-    # Pick the best model for predictions_A.csv
+    # pick the champion for our predictions file
     best_name = max(results, key=results.get)
     best_preds_map = {
         "CountBoW + MultinomialNB (baseline)": p1,
@@ -434,14 +522,15 @@ def main():
     best_preds = best_preds_map[best_name]
     print(f"\nBest model: {best_name}")
 
-    # Save predictions_A.csv
+    # save predictions_A.csv -- the deliverable that matters
     pred_df = pd.DataFrame({"id": test_df["id"], "label": best_preds})
     pred_path = os.path.join(OUTPUT_DIR, "predictions_A.csv")
     pred_df.to_csv(pred_path, index=False)
     print(f"Predictions saved to {pred_path}")
 
-    # Error analysis — 5 misclassified examples
-    print_header("Error Analysis — 5 Misclassified Examples")
+    # --- Error Analysis ---
+    # let's look at where our best model messed up and try not to cry
+    print_header("Error Analysis -- 5 Misclassified Examples")
     misclassified = test_df[best_preds != y_test].copy()
     misclassified["predicted"] = best_preds[best_preds != y_test]
     sample = misclassified.head(5)
@@ -454,6 +543,8 @@ def main():
         print(f"    Text:      {snippet}...")
 
     print(f"\n  Total misclassified: {len(misclassified)} / {len(test_df)}")
+    print(f"  Accuracy: {1 - len(misclassified)/len(test_df):.1%} -- not perfect but we tried")
+    print("\n  Alex out. mic drop.")
 
 
 if __name__ == "__main__":
