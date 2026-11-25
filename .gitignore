@@ -2,6 +2,7 @@
 /local-materials/
 /outputs/*
 !/outputs/predictions_*.csv
+!/outputs/w2v_*.csv
 /.venv/
 __pycache__/
 *.py[cod]
