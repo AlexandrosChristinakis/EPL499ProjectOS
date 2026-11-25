@@ -80,27 +80,64 @@ def evaluate(y_true, y_pred, title=""):
 
 # Train and evaluate the model with different Word2Vec settings
 def run_experiments(name):
-    train, test = load_challenge()
-    model=Word2VecLR()
-    model.fit(train["text"], train["label"])
-    y_pred=model.predict(test["text"])
-    evaluate(test["label"], y_pred, title=name)
+    train, test = load_challenge(name)
+    configs = [
+        {},                     # default
+        {"vector_size": 300},   # larger vector size
+        { "window": 10},        # larger window
+        {"sg": 1},              # skip-gram instead of CBOW
+        {"min_count": 2},       # keep words that appear at least 2 times
+    ]
+    results = []
+    for config in configs:
+        model = Word2VecLR(**config)
+        model.fit(train["text"], train["label"])
+        y_pred = model.predict(test["text"])
+        f1 = evaluate(test["label"], y_pred, title=f"{name} - {config}")
+        results.append({"challenge": name, "config": str(config), "macro_f1": f1})
+    return pd.DataFrame(results)
 
-# Print n test texts that the model predicted wrongly
-def show_errors(test, y_pred, n=5):
-    errors = test[test["label"] != y_pred]
-    print(f"Showing {n} errors:")
-    for i, row in errors.head(n).iterrows():
-        print(f"Text: {row['text']}")
-        print(f"True label: {row['label']}, Predicted label: {y_pred[i]}")
-        print("-" * 50)
+# Train the final model (vector_size=300), evaluate it and show its errors
+def run_final(name):
+    train, test = load_challenge(name)
+    model = Word2VecLR(vector_size=300)
+    model.fit(train["text"], train["label"])
+    y_pred = model.predict(test["text"])
+    f1 = evaluate(test["label"], y_pred, title=f"{name} - final model")
+    show_errors(test, y_pred, name, n=5)
+    return pd.DataFrame([{"challenge": name, "config": "vector_size=300", "macro_f1": f1}])
+
+
+# Print n wrong predictions per class and save all errors to a CSV file
+def show_errors(test, y_pred, name, n=5):
+    errors = test[test["label"] != y_pred].copy()
+    errors["predicted"] = y_pred[errors.index]
+    errors["num_words"] = errors["text"].str.split().str.len()
+
+    errors.to_csv(os.path.join(OUTPUT_DIR, f"w2v_errors_{name}.csv"), index=False)
+    print(f"Challenge {name}: {len(errors)} errors in total")
+
+    for true_label in [0, 1]:
+        subset = errors[errors["label"] == true_label]
+        print(f"\n=== True label {true_label}: {len(subset)} errors, showing {n} ===")
+        for i, row in subset.head(n).iterrows():
+            print(f"Words: {row['num_words']}")
+            print(f"True label: {row['label']}, Predicted label: {row['predicted']}")
+            print(f"Text: {row['text'][:500]}")
+            print("-" * 50)
 
 
 # Run the model on all three challenges and print the results
 if __name__ == "__main__":
     for name in ["A", "B", "C"]:
-        train, test = load_challenge(name)
-        model=Word2VecLR()
-        model.fit(train["text"], train["label"])
-        y_pred=model.predict(test["text"])
-        evaluate(test["label"], y_pred, title=name)
+        results = run_final(name)
+        results.to_csv(os.path.join(OUTPUT_DIR, f"w2v_final_{name}.csv"), index=False)
+        print(results)
+    #all_results = []
+    #for name in ["A", "B", "C"]:
+        #results = run_experiments(name)
+        #all_results.append(results)
+        #results.to_csv(os.path.join(OUTPUT_DIR, f"w2v_experiments_{name}.csv"), index=False)
+    #all_results_df = pd.concat(all_results, ignore_index=True)
+    #all_results_df.to_csv(os.path.join(OUTPUT_DIR, "w2v_experiments_all.csv"), index=False)
+    #print(all_results_df)
