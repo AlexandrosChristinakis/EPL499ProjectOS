@@ -1,0 +1,10 @@
+challenge,features,test_macro_f1,coefs
+A,log_n_chars,0.5524930986887508,log_n_chars=-0.659
+A,log_n_words,0.5796374824687291,log_n_words=-0.805
+A,log_n_chars + log_n_words,0.7100673623995908,"log_n_chars=+5.470, log_n_words=-6.124"
+B,log_n_chars,0.5840812547011032,log_n_chars=-0.701
+B,log_n_words,0.6086339075375522,log_n_words=-0.827
+B,log_n_chars + log_n_words,0.7106967315247994,"log_n_chars=+4.638, log_n_words=-5.440"
+C,log_n_chars,0.4,log_n_chars=-0.073
+C,log_n_words,0.4,log_n_words=-0.053
+C,log_n_chars + log_n_words,0.4,"log_n_chars=-0.595, log_n_words=+0.542"

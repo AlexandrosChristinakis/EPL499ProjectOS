@@ -1,0 +1,10 @@
+Challenge C - engineered features (24) + LR
+
+              precision    recall  f1-score   support
+
+           0     0.7031    0.4062    0.5149      1125
+           1     0.7549    0.9142    0.8269      2250
+
+    accuracy                         0.7449      3375
+   macro avg     0.7290    0.6602    0.6709      3375
+weighted avg     0.7376    0.7449    0.7229      3375
