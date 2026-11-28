@@ -1,0 +1,5 @@
+{
+  "CountBoW + MultinomialNB (baseline)": 0.7505985634477255,
+  "Count-based BoW + LR": 0.8425889328063241,
+  "TF-IDF + LR": 0.8559998862221323
+}

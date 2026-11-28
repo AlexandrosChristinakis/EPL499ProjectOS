@@ -3,6 +3,7 @@
 /outputs/*
 !/outputs/predictions_*.csv
 !/outputs/w2v_*.csv
+!/outputs/scores_*.json
 /.venv/
 __pycache__/
 *.py[cod]
