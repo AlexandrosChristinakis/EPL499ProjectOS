@@ -9,6 +9,11 @@ from nltk.tokenize import word_tokenize
 from gensim.models import Word2Vec
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report, f1_score
+import nltk
+try:
+    nltk.data.find('tokenizers/punkt_tab')
+except LookupError:
+    nltk.download('punkt_tab', quiet=True)
 
 SEED = 42
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -127,17 +132,20 @@ def show_errors(test, y_pred, name, n=5):
             print("-" * 50)
 
 
-# Run the model on all three challenges and print the results
+# Set to True to reproduce the Word2Vec experiments, False to run the final model
+RUN_EXPERIMENTS = False
 if __name__ == "__main__":
-    for name in ["A", "B", "C"]:
-        results = run_final(name)
-        results.to_csv(os.path.join(OUTPUT_DIR, f"w2v_final_{name}.csv"), index=False)
-        print(results)
-    #all_results = []
-    #for name in ["A", "B", "C"]:
-        #results = run_experiments(name)
-        #all_results.append(results)
-        #results.to_csv(os.path.join(OUTPUT_DIR, f"w2v_experiments_{name}.csv"), index=False)
-    #all_results_df = pd.concat(all_results, ignore_index=True)
-    #all_results_df.to_csv(os.path.join(OUTPUT_DIR, "w2v_experiments_all.csv"), index=False)
-    #print(all_results_df)
+    if RUN_EXPERIMENTS:
+        all_results = []
+        for name in ["A", "B", "C"]:
+            results = run_experiments(name)
+            all_results.append(results)
+            results.to_csv(os.path.join(OUTPUT_DIR, f"w2v_experiments_{name}.csv"), index=False)
+        all_results_df = pd.concat(all_results, ignore_index=True)
+        all_results_df.to_csv(os.path.join(OUTPUT_DIR, "w2v_experiments_all.csv"), index=False)
+        print(all_results_df)
+    else:
+        for name in ["A", "B", "C"]:
+            results = run_final(name)
+            results.to_csv(os.path.join(OUTPUT_DIR, f"w2v_final_{name}.csv"), index=False)
+            print(results)
