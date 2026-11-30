@@ -1,15 +1,16 @@
 """
 Challenge A: Fully human-written (0) vs Human-written -> AI-polished (1)
 
-This script implements the baseline and linear approaches for Challenge A:
-  1. Count-based BoW + Multinomial Naive Bayes  (baseline)
-  2. Count-based BoW + LR                       (linear, count-based)
-  3. TF-IDF + LR                                 (linear, tf-idf weighted)
-
-Word2Vec + LR and engineered features + LR live in w2v.py and features.py
-so we don't have duplicate numbers for the same model.
+Models 1-3 (baseline + linear BoW/TF-IDF) wrapped in sklearn Pipelines
+so each exposes predict(texts): raw text in -> 0/1 labels out.
 
 Author: Alex
+
+AI Usage Declaration:
+  We used AI-based tools (ChatGPT / Claude) as supplementary aids for
+  code debugging, boilerplate generation, and documentation drafting.
+  All experimental design, model selection, and result interpretation
+  were carried out by the team members.
 """
 
 import os
@@ -22,6 +23,7 @@ from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.metrics import classification_report, f1_score
+from sklearn.pipeline import make_pipeline
 
 warnings.filterwarnings("ignore")
 
@@ -43,7 +45,7 @@ def print_header(title: str):
     print("=" * 70)
 
 
-def evaluate(name: str, y_true, y_pred):
+def evaluate(name, y_true, y_pred):
     print(f"\n--- {name} ---")
     print(classification_report(y_true, y_pred, digits=4))
     macro = f1_score(y_true, y_pred, average="macro")
@@ -51,45 +53,17 @@ def evaluate(name: str, y_true, y_pred):
     return macro
 
 
-def run_baseline(X_train, y_train, X_test, y_test):
-    """Baseline: Count-based BoW + Multinomial Naive Bayes."""
-    print_header("1. Baseline -- Count-based BoW + MultinomialNB")
+def save_errors(test_df, y_true, y_pred, challenge, model_name, n=5):
+    mask = y_true != y_pred
+    wrong = test_df[mask].copy()
+    wrong["true_label"] = y_true[mask].values
+    wrong["predicted_label"] = y_pred[mask]
+    wrong["text_snippet"] = wrong["text"].str[:200]
+    wrong = wrong[["id", "true_label", "predicted_label", "text_snippet"]].head(n)
 
-    vec = CountVectorizer(max_features=10000, min_df=5)
-    X_tr = vec.fit_transform(X_train)
-    X_te = vec.transform(X_test)
-
-    clf = MultinomialNB(alpha=1.0)
-    clf.fit(X_tr, y_train)
-    preds = clf.predict(X_te)
-
-    macro = evaluate("CountBoW + MultinomialNB (baseline)", y_test, preds)
-    return preds, macro
-
-
-def run_bow_tfidf_lr(X_train, y_train, X_test, y_test):
-    """Count-based BoW + LR and TF-IDF + LR."""
-    print_header("2. Count-based BoW + LR  &  TF-IDF + LR")
-
-    count_vec = CountVectorizer(max_features=10000, min_df=5)
-    X_tr_bow = count_vec.fit_transform(X_train)
-    X_te_bow = count_vec.transform(X_test)
-
-    lr_bow = LogisticRegression(max_iter=1000, random_state=42)
-    lr_bow.fit(X_tr_bow, y_train)
-    preds_bow = lr_bow.predict(X_te_bow)
-    m1 = evaluate("Count-based BoW + LR", y_test, preds_bow)
-
-    tfidf_vec = TfidfVectorizer(max_features=10000, min_df=5)
-    X_tr_tf = tfidf_vec.fit_transform(X_train)
-    X_te_tf = tfidf_vec.transform(X_test)
-
-    lr_tfidf = LogisticRegression(max_iter=1000, random_state=42)
-    lr_tfidf.fit(X_tr_tf, y_train)
-    preds_tfidf = lr_tfidf.predict(X_te_tf)
-    m2 = evaluate("TF-IDF + LR", y_test, preds_tfidf)
-
-    return preds_bow, m1, preds_tfidf, m2
+    path = os.path.join(OUTPUT_DIR, f"errors_{challenge}.csv")
+    wrong.to_csv(path, index=False)
+    print(f"\n{len(wrong)} misclassified examples saved to {path}  (model: {model_name})")
 
 
 def main():
@@ -105,13 +79,40 @@ def main():
 
     results = {}
 
-    p1, m1 = run_baseline(X_train, y_train, X_test, y_test)
+    # --- 1. Baseline: CountBoW + MultinomialNB (Pipeline) ---
+    print_header("1. Baseline -- Count-based BoW + MultinomialNB")
+    pipe_nb = make_pipeline(
+        CountVectorizer(max_features=10000, min_df=5),
+        MultinomialNB(alpha=1.0),
+    )
+    pipe_nb.fit(X_train, y_train)
+    p1 = pipe_nb.predict(X_test)
+    m1 = evaluate("CountBoW + MultinomialNB (baseline)", y_test, p1)
     results["CountBoW + MultinomialNB (baseline)"] = m1
 
-    p2a, m2a, p2b, m2b = run_bow_tfidf_lr(X_train, y_train, X_test, y_test)
-    results["Count-based BoW + LR"] = m2a
-    results["TF-IDF + LR"] = m2b
+    # --- 2. Count-based BoW + LR (Pipeline) ---
+    print_header("2. Count-based BoW + LR")
+    pipe_bow_lr = make_pipeline(
+        CountVectorizer(max_features=10000, min_df=5),
+        LogisticRegression(max_iter=1000, random_state=42),
+    )
+    pipe_bow_lr.fit(X_train, y_train)
+    p2 = pipe_bow_lr.predict(X_test)
+    m2 = evaluate("Count-based BoW + LR", y_test, p2)
+    results["Count-based BoW + LR"] = m2
 
+    # --- 3. TF-IDF + LR (Pipeline) ---
+    print_header("3. TF-IDF + LR")
+    pipe_tfidf_lr = make_pipeline(
+        TfidfVectorizer(max_features=10000, min_df=5),
+        LogisticRegression(max_iter=1000, random_state=42),
+    )
+    pipe_tfidf_lr.fit(X_train, y_train)
+    p3 = pipe_tfidf_lr.predict(X_test)
+    m3 = evaluate("TF-IDF + LR", y_test, p3)
+    results["TF-IDF + LR"] = m3
+
+    # --- Summary ---
     print_header("SUMMARY -- Challenge A")
     print(f"\n{'Model':<45s} {'Macro-F1':>10s}")
     print("-" * 57)
@@ -123,8 +124,8 @@ def main():
     best_name = max(results, key=results.get)
     best_preds_map = {
         "CountBoW + MultinomialNB (baseline)": p1,
-        "Count-based BoW + LR": p2a,
-        "TF-IDF + LR": p2b,
+        "Count-based BoW + LR": p2,
+        "TF-IDF + LR": p3,
     }
     best_preds = best_preds_map[best_name]
     print(f"\nBest model: {best_name}")
@@ -138,6 +139,8 @@ def main():
     with open(scores_path, "w") as f:
         json.dump(results, f, indent=2)
     print(f"Scores saved to {scores_path}")
+
+    save_errors(test_df, y_test, best_preds, "A", best_name)
 
 
 if __name__ == "__main__":

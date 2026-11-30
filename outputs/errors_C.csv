@@ -1,0 +1,6 @@
+id,true_label,predicted_label,text_snippet
+epl499_e4a068ba5e49ac290dfe,0,1,"This paper enhances autoencoders for lossy image compression, achieving competitiveness with JPEG2000 and high computational efficiency with minimal loss adaptation. Trainable autoencoders promise ada"
+epl499_e2fda00734479ca32510,0,1,"The development of driverless cars represents a technological advancement that has the potential to positively transform our world in numerous ways. These vehicles, equipped with numerous sensors, can"
+epl499_d241705bd8a6a97b8476,0,1,"""Do not use WD-40. Line up the channel with the screw hole. This is the idle stop screw; it will line up with the channel to keep it from pulling out too far and pushing in too far. Put the screw in a"
+epl499_a3bc0ac5b00b0dec3ba6,1,0,"Tesla's supercharging technology is like a dream for its owners, enabling them to quickly power up their vehicles during long journeys. But, it's essential to note that the charging speed isn't consis"
+epl499_d1e31bd78942c7c53f8f,0,1,"""Are you having your final musical soon? It can be a challenging time, especially if you're in drama or music. The thought of messing up might keep running through your head, but the key is to stay fo"
